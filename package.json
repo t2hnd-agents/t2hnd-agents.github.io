@@ -4,6 +4,6 @@
   "description": "GitHub Pages のユーザーサイト。テストは外部パッケージなしで node:test を使う",
   "engines": { "node": ">=22" },
   "scripts": {
-    "test": "node --test tests/"
+    "test": "node --test tests/*.test.js"
   }
 }
