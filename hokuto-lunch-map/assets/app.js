@@ -450,13 +450,15 @@
             cls: i === 6 ? "sat" : (i === 7 ? "sun" : ""), today: i === todayNum
           });
         }
-        daysEl.innerHTML = defs.map(function (def) {
+        // スマホ幅ではジャンルチップもこの行に同居するので、innerHTML で丸ごと置き換えず曜日ボタンだけを作り直す
+        daysEl.querySelectorAll(".day-btn").forEach(function (btn) { btn.remove(); });
+        daysEl.insertAdjacentHTML("afterbegin", defs.map(function (def) {
           return '<button type="button" class="day-btn ' + def.cls + '" data-key="' + def.key + '" aria-pressed="false">'
             + '<span>' + def.label + '</span>'
             + '<span class="cnt">' + def.sub + '</span>'
             + (def.today ? '<span class="today-dot" title="今日"></span>' : '')
             + '</button>';
-        }).join("");
+        }).join(""));
         daysEl.querySelectorAll(".day-btn").forEach(function (btn) {
           btn.addEventListener("click", function () {
             var key = btn.getAttribute("data-key");

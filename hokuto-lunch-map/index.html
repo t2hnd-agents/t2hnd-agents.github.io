@@ -389,12 +389,15 @@
         /* Floating filter row: day chips + genre chips in one scrollable row */
         .daybar {
           position: absolute; top: calc(env(safe-area-inset-top) + 58px); left: 0; right: 0; z-index: 30;
-          margin: 0; padding: 6px 12px 4px;
+          margin: 0; padding: 2px 12px 0;
           background: transparent; border-bottom: none;
           pointer-events: none;
         }
-        .daybar .days { max-width: none; align-items: center; pointer-events: none; }
-        .daybar .day-btn, .daybar .chip { box-shadow: 0 1px 5px rgba(22, 48, 42, .20); pointer-events: auto; }
+        /* 横スクロール行は、ボタンの間の余白を含めて行全体でタッチを受ける（地図に流さない）。
+           行の外（上下と左右の端）は地図を操作できる */
+        .daybar .days { max-width: none; align-items: center; padding: 4px 0; pointer-events: auto; }
+        .daybar .genre-chips { flex: 0 0 auto; flex-wrap: nowrap; }
+        .daybar .day-btn, .daybar .chip { box-shadow: 0 1px 5px rgba(22, 48, 42, .20); }
         .daybar .chip { flex: 0 0 auto; }
 
         /* Locate button (right side of the map, floats above the sheet) */
