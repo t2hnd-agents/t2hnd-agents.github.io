@@ -160,8 +160,10 @@
       });
       window.addEventListener("online", function () {
         // 回線が戻ったら、前回分の表示から最新の取得に切り替える
-        if (offlineMode) { offlineMode = false; updateOfflineBar(); loadShops(); }
-        else { updateOfflineBar(); if (shopsInitialized) render(); }
+        // 取得済みのページを開いたまま回線が切れて戻った場合も、店舗と休業情報を取り直す（切断中の臨時休業の更新を取り込む）
+        offlineMode = false;
+        updateOfflineBar();
+        loadShops();
       });
       function fmtSavedAt(ms) {
         var d = new Date(ms);

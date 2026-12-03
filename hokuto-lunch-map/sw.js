@@ -103,7 +103,9 @@ self.addEventListener("fetch", function (event) {
   var scopePath = new URL(self.registration.scope).pathname;
   if (url.pathname.indexOf(scopePath) !== 0) return;
   var rel = url.pathname.slice(scopePath.length);
-  if (req.mode === "navigate" || rel === "" || rel === "index.html") {
+  // HTML のキャッシュ対象はアプリの入口（/hokuto-lunch-map/ と index.html、クエリ付きを含む）だけ。
+  // アイコンや静止画を直接開いたナビゲーションで、起動用の HTML キャッシュを上書きしない
+  if (rel === "" || rel === "index.html") {
     event.respondWith(networkFirst(req));
   } else if (rel.indexOf("assets/") === 0 || rel.indexOf("icons/") === 0 || rel === "manifest.webmanifest") {
     event.respondWith(cacheFirst(req));
