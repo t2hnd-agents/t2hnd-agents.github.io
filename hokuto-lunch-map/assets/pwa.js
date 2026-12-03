@@ -11,6 +11,7 @@
   var updateBar = document.getElementById("update-bar");
   var updateBtn = document.getElementById("update-btn");
   var waitingWorker = null;
+  var updateRequested = false; // 「更新」を押したタブだけが再読み込みする
   function showUpdate(worker) {
     waitingWorker = worker;
     if (updateBar) updateBar.hidden = false;
@@ -19,6 +20,7 @@
     updateBtn.addEventListener("click", function () {
       if (!waitingWorker) return;
       updateBtn.disabled = true;
+      updateRequested = true;
       waitingWorker.postMessage({ type: "SKIP_WAITING" });
     });
   }
@@ -27,8 +29,10 @@
     var hadController = !!navigator.serviceWorker.controller;
     var reloading = false;
     navigator.serviceWorker.addEventListener("controllerchange", function () {
-      // 初回インストール時（以前は SW なし）は再読み込みしない。更新ボタンを押したときだけ再読み込みする
+      // 初回インストール時（以前は SW なし）は再読み込みしない。
+      // 別のタブで更新が適用されたときも、このタブは再読み込みしない（地図操作を途切れさせない）。次に開き直したとき最新になる
       if (!hadController || reloading) return;
+      if (!updateRequested) { if (updateBar) updateBar.hidden = true; return; }
       reloading = true;
       window.location.reload();
     });
