@@ -134,6 +134,45 @@
       var ALGOLIA_APP_ID = "RSD0T4TUIS";
       var ALGOLIA_SEARCH_KEY = "54058979f73420688527b00232720672";
       var statusRecord = null;
+
+      // ---- オフライン対応（#17）: 取得に成功した店舗一覧と休業情報を localStorage に保存し、取得に失敗したら前回分を使う ----
+      var CACHE_SHOPS_KEY = "hlm:cache:shops:v1";
+      var CACHE_STATUS_KEY = "hlm:cache:status:v1";
+      function cacheSave(key, payload) {
+        try { window.localStorage.setItem(key, JSON.stringify({ savedAt: Date.now(), payload: payload })); } catch (e) { /* 容量超過・無効化は無視 */ }
+      }
+      function cacheLoad(key) {
+        try {
+          var o = JSON.parse(window.localStorage.getItem(key) || "null");
+          return (o && typeof o.savedAt === "number" && o.payload) ? o : null;
+        } catch (e) { return null; }
+      }
+      var offlineBarEl = document.getElementById("offline-bar");
+      var offlineMode = false; // 取得に失敗して前回分を表示している間 true
+      function isOffline() { return offlineMode || (typeof navigator !== "undefined" && navigator.onLine === false); }
+      function updateOfflineBar() {
+        if (offlineBarEl) offlineBarEl.hidden = !isOffline();
+        document.body.classList.toggle("is-offline", isOffline());
+      }
+      window.addEventListener("offline", function () {
+        updateOfflineBar();
+        if (shopsInitialized) render(); // 地図を静止画に切り替える
+      });
+      window.addEventListener("online", function () {
+        // 回線が戻ったら、前回分の表示から最新の取得に切り替える
+        if (offlineMode) { offlineMode = false; updateOfflineBar(); loadShops(); }
+        else { updateOfflineBar(); if (shopsInitialized) render(); }
+      });
+      function fmtSavedAt(ms) {
+        var d = new Date(ms);
+        return (d.getMonth() + 1) + "/" + d.getDate() + " " + pad2(d.getHours()) + ":" + pad2(d.getMinutes());
+      }
+      function setTodayOfflineNote(savedAt) {
+        var el = document.getElementById("today-offline");
+        if (!el) return;
+        if (savedAt) { el.textContent = fmtSavedAt(savedAt) + "時点（オフライン）の情報です"; el.hidden = false; }
+        else { el.hidden = true; el.textContent = ""; }
+      }
       var tempClosedIds = {}; // shop id -> true（レコードの date が今日のときだけ有効）
 
       function renderTodayError() {
@@ -284,24 +323,42 @@
             if (!data || typeof data !== "object" || !Array.isArray(data.hits) || !data.hits.length) {
               throw new Error("bad payload");
             }
-            SHOPS = data.hits.map(shopFromHit);
+            cacheSave(CACHE_SHOPS_KEY, data.hits);
+            offlineMode = false;
+            updateOfflineBar();
+            applyShops(data.hits);
+          })
+          .catch(function () {
+            var cached = cacheLoad(CACHE_SHOPS_KEY);
+            if (cached && Array.isArray(cached.payload) && cached.payload.length) {
+              offlineMode = true;
+              updateOfflineBar();
+              applyShops(cached.payload);
+            } else {
+              renderShopsError();
+            }
+          });
+      }
+
+      function applyShops(hits) {
+        var statusBox = document.getElementById("shops-status");
+        try {
+            SHOPS = hits.map(shopFromHit);
             // 従来の埋め込み順と同じ並びにするため、id の昇順に並べ替える
             SHOPS.sort(function (a, b) { return a.id < b.id ? -1 : (a.id > b.id ? 1 : 0); });
             TRACKED_COUNT = SHOPS.filter(function (s) { return s.status_tracked; }).length;
             document.getElementById("total-count").textContent = SHOPS.length;
             if (statusBox) statusBox.hidden = true;
             // 地図とリストの初期化は店舗データの取得完了後に行う
-            if (!shopsInitialized) {
-              shopsInitialized = true;
-              buildDayButtons();
-              buildGenreChips();
-              render();
-            }
+            // 回線が戻って取得し直したときも、同じ流れで最新の店舗データから描き直す
+            shopsInitialized = true;
+            buildDayButtons();
+            buildGenreChips();
+            render();
             loadTodayStatus();
-          })
-          .catch(function () {
-            renderShopsError();
-          });
+        } catch (err) {
+          renderShopsError();
+        }
       }
 
       var shopsRetryBtn = document.getElementById("shops-retry");
@@ -327,10 +384,20 @@
             }
             var record = data.hits[0];
             if (!record || typeof record !== "object") throw new Error("bad payload");
+            cacheSave(CACHE_STATUS_KEY, record);
+            setTodayOfflineNote(null);
             renderTodayStatus(record);
           })
           .catch(function () {
-            renderTodayError();
+            var cached = cacheLoad(CACHE_STATUS_KEY);
+            if (cached && typeof cached.payload === "object") {
+              offlineMode = true;
+              updateOfflineBar();
+              setTodayOfflineNote(cached.savedAt);
+              renderTodayStatus(cached.payload);
+            } else {
+              renderTodayError();
+            }
           });
       }
 
@@ -518,6 +585,17 @@
       // 地図は PC・スマホとも常に表示される（スマホは全画面の背面）
       function mapVisible() { return true; }
 
+      // オフライン中は地図タイルを取得できないので、静止画の地図に切り替える（#17）
+      function mapBlocked() { return mapFailed || isOffline(); }
+      function applyMapFallbackVisibility() {
+        var blocked = mapBlocked();
+        mapEl.hidden = blocked;
+        mapFallbackEl.hidden = !blocked;
+        var lb = document.getElementById("locate-btn");
+        if (lb) lb.hidden = blocked;
+        if (blocked) { mapNoteEl.textContent = ""; hidePopup(); }
+      }
+
       function onMapUnavailable() {
         mapFailed = true;
         mapEl.hidden = true;
@@ -699,7 +777,8 @@
         currentRows = [];
         currentPinShops = [];
         currentPinClosed = [];
-        if (!mapFailed && window.MapHelpers && pinEntries.length) {
+        applyMapFallbackVisibility();
+        if (!mapBlocked() && window.MapHelpers && pinEntries.length) {
           var places = pinEntries.map(function (e) {
             return {
               label: e.shop.name, venue: e.shop.name, locality: "北杜市 " + e.shop.town,
@@ -759,7 +838,7 @@
           mapNoteEl.textContent = noCoord
             ? "地図のピンは座標が確認できた " + (pinEntries.length - noCoord) + " 店のみ表示しています"
             : "";
-        } else if (!mapFailed) {
+        } else if (!mapBlocked()) {
           mapNoteEl.textContent = "";
         }
         // スマホ: 詳細カードとシートの高さ（畳んだ状態は見出しの高さ）を最新に保つ
@@ -847,7 +926,7 @@
 
       function computeClusters() {
         ensureClusterEls();
-        if (mapFailed || !currentPinShops.length) {
+        if (mapBlocked() || !currentPinShops.length) {
           clusterGroups = []; lastPts = null; clusterSig = ""; clusterPrevPts = null;
           clusterLayerEl.innerHTML = "";
           clusterLayerEl.style.visibility = "";

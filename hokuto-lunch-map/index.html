@@ -5,7 +5,14 @@
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://external.xx.fbcdn.net; connect-src 'self' https://RSD0T4TUIS-dsn.algolia.net https://external.xx.fbcdn.net; worker-src 'self' blob:; base-uri 'none'; form-action 'none'; object-src 'none'" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light" />
-    <link rel="icon" href="data:," />
+    <link rel="icon" type="image/svg+xml" href="icons/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <meta name="theme-color" content="#16302A" />
+    <link rel="apple-touch-icon" href="icons/apple-touch-icon-180.png" />
+    <meta name="apple-mobile-web-app-title" content="北杜ランチ" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
     <title>北杜市ランチマップ</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -517,6 +524,42 @@
       .shops-retry { appearance: none; margin-top: 10px; border: 1.5px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 7px 15px; min-height: 40px; font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
       .shops-retry:active { background: var(--surface-2); }
       .shops-retry:focus-visible { outline: 3px solid var(--pin-on); outline-offset: 2px; }
+      /* ---- PWA: オフライン表示・更新通知・インストール案内 ---- */
+      .pwa-notices { display: grid; gap: 8px; margin: 10px 0 0; }
+      .pwa-notices:not(:has(> :not([hidden]))) { display: none; }
+      .pwa-bar {
+        margin: 0; padding: 9px 14px; border-radius: 10px;
+        font-size: 13.5px; font-weight: 700; line-height: 1.45;
+        display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+      }
+      .pwa-bar[hidden] { display: none; }
+      .offline-bar { background: var(--accent-soft); color: var(--accent-deep); border: 1px solid var(--accent); }
+      .update-bar { background: var(--ink); color: #fff; justify-content: space-between; }
+      .pwa-btn {
+        appearance: none; border: 1.5px solid currentColor; background: transparent; color: inherit;
+        border-radius: 999px; padding: 5px 14px; min-height: 36px; font: inherit; font-size: 13.5px; font-weight: 700;
+        cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+      }
+      .update-bar .pwa-btn { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+      .pwa-btn:focus-visible { outline: 3px solid var(--pin-on); outline-offset: 2px; }
+      .install-box {
+        margin: 14px 0 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px;
+        background: var(--surface-2); color: var(--ink); font-size: 13.5px;
+        display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+      }
+      .install-box[hidden] { display: none; }
+      .install-box p { margin: 0; flex: 1 1 180px; }
+      .install-box .pwa-btn { color: var(--ink); min-height: 34px; padding: 4px 12px; font-size: 13px; }
+      .install-box .pwa-btn.quiet { border-color: transparent; color: var(--ink-soft); }
+      .today-status .offline-at { margin: 6px 0 0; font-size: 13px; font-weight: 700; color: var(--accent-deep); }
+      .today-status .offline-at[hidden] { display: none; }
+      @media (max-width: 879px) {
+        .pwa-notices { position: absolute; top: calc(env(safe-area-inset-top) + 118px); left: 12px; right: 12px; z-index: 55; margin: 0; }
+        .pwa-bar { box-shadow: var(--shadow); }
+        .offline-bar { padding: 6px 10px; font-size: 12px; letter-spacing: -.01em; }
+        /* オフライン表示の帯が静止画の地図に重ならないよう、帯の高さぶん下げる */
+        body.is-offline .map-fallback { margin-top: 44px; }
+      }
       @media (max-width: 879px) {
         .shops-status { position: absolute; top: calc(env(safe-area-inset-top) + 118px); left: 12px; right: 12px; z-index: 50; margin: 0; }
       }
@@ -529,6 +572,14 @@
         <p>北杜市のランチのお店、全<span id="total-count"></span>店。曜日で絞り込めます。</p>
       </header>
 
+      <div class="pwa-notices" id="pwa-notices">
+        <p class="pwa-bar offline-bar" id="offline-bar" role="status" hidden>オフライン — 店の一覧と前回の休業情報を表示しています</p>
+        <div class="pwa-bar update-bar" id="update-bar" role="status" hidden>
+          <span>新しい版があります</span>
+          <button type="button" class="pwa-btn" id="update-btn">更新</button>
+        </div>
+      </div>
+
       <section class="shops-status" id="shops-status" aria-label="店舗情報">
         <p class="loading" id="shops-loading">店舗情報を読み込み中…</p>
         <div id="shops-error" hidden>
@@ -539,6 +590,7 @@
 
       <section class="today-status" id="today-status" aria-label="臨時休業情報">
         <h2>臨時休業情報</h2>
+        <p class="offline-at" id="today-offline" hidden></p>
         <p class="loading" id="today-loading">読み込み中…</p>
         <div id="today-body"></div>
       </section>
@@ -596,11 +648,18 @@
         </div>
       </div>
 
-      <footer class="caution">営業日・時間は目安です。臨時休業もあるので、出発前に各店のInstagramや公式サイトで最新情報を確認してください。</footer>
+      <footer class="caution">営業日・時間は目安です。臨時休業もあるので、出発前に各店のInstagramや公式サイトで最新情報を確認してください。
+        <div class="install-box" id="install-box" hidden>
+          <p id="install-text"></p>
+          <button type="button" class="pwa-btn" id="install-btn" hidden>ホーム画面に追加</button>
+          <button type="button" class="pwa-btn quiet" id="install-close">閉じる</button>
+        </div>
+      </footer>
     </div>
 
     <script src="assets/map-bundle.js"></script>
     <script src="assets/map-helpers.js"></script>
     <script src="assets/app.js"></script>
+    <script src="assets/pwa.js"></script>
   </body>
 </html>
