@@ -7,7 +7,7 @@
  * ★ assets/ や icons/ の中身を変えたら、必ず VERSION を上げること。
  *   上げないと、キャッシュ優先の静的ファイルが古いまま残る。
  */
-var VERSION = "v2";
+var VERSION = "v3";
 var CACHE_PREFIX = "hokuto-lunch-map-";
 var CACHE = CACHE_PREFIX + VERSION;
 var NETWORK_TIMEOUT_MS = 4000; // 電波が弱いとき、HTML の取得を待ちすぎない

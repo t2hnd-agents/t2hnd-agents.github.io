@@ -94,6 +94,11 @@
       .day-btn.sat { color: #2e5a88; }
       .day-btn.sun { color: var(--closed); }
       .day-btn[aria-pressed="true"].sat, .day-btn[aria-pressed="true"].sun { color: #fff; }
+      /* 検索に一致する営業店がない曜日。押せるまま、色だけ落とす */
+      .day-btn.no-hit { background: #d9ddda; border-color: #c3c9c5; color: #4d5753; }
+      .day-btn.no-hit .cnt { color: #4d5753; }
+      .day-btn.no-hit[aria-pressed="true"] { background: #5a625e; border-color: var(--ink); color: #fff; }
+      .day-btn.no-hit[aria-pressed="true"] .cnt { color: #fff; opacity: .9; }
 
       .result-line { margin: 16px 2px 10px; font-size: 15px; color: var(--ink-soft); }
       .result-line strong { color: var(--ink); font-size: 17px; }
@@ -238,7 +243,7 @@
       /* ---- Search, genre chips & sort ---- */
       .controls {
         margin: 12px 0 0; display: flex; flex-wrap: wrap; gap: 10px 14px;
-        align-items: center; justify-content: space-between;
+        align-items: flex-start; justify-content: space-between;
       }
       .search-wrap { flex: 1 1 220px; max-width: 340px; }
       .search-wrap input {
@@ -249,6 +254,9 @@
       }
       .search-wrap input::placeholder { color: var(--ink-soft); }
       .search-wrap input:focus-visible { outline: 3px solid var(--pin-on); outline-offset: 1px; }
+      /* 検索中だけ文字が入る。読み上げ領域なので、空でも display:none にしない */
+      .search-count { margin: 0; font-size: 13px; font-weight: 700; line-height: 1.4; color: var(--ink); }
+      .search-count:not(:empty) { margin-top: 4px; }
       .genre-chips { display: flex; flex-wrap: wrap; gap: 6px; }
       .chip {
         appearance: none; border: 1.5px solid var(--line);
@@ -372,8 +380,8 @@
           top: auto !important; bottom: calc(var(--sheet-h, 92px) + 12px);
         }
         .map-fallback {
-          position: absolute; top: 118px; left: 12px; right: 12px;
-          max-height: calc(100% - 250px); overflow-y: auto;
+          position: absolute; top: calc(118px + var(--search-extra, 0px)); left: 12px; right: 12px;
+          max-height: calc(100% - 250px - var(--search-extra, 0px)); overflow-y: auto;
         }
 
         /* Floating search bar over the map */
@@ -385,10 +393,15 @@
         }
         .search-wrap { flex: none; max-width: none; pointer-events: auto; }
         .search-wrap input { height: 42px; border-radius: 12px; box-shadow: var(--shadow); }
+        .search-count:not(:empty) {
+          width: fit-content; max-width: 100%; padding: 3px 10px;
+          background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+          box-shadow: var(--shadow); font-size: 12.5px; pointer-events: none;
+        }
 
         /* Floating filter row: day chips + genre chips in one scrollable row */
         .daybar {
-          position: absolute; top: calc(env(safe-area-inset-top) + 58px); left: 0; right: 0; z-index: 30;
+          position: absolute; top: calc(env(safe-area-inset-top) + 58px + var(--search-extra, 0px)); left: 0; right: 0; z-index: 30;
           margin: 0; padding: 2px 12px 0;
           background: transparent; border-bottom: none;
           pointer-events: none;
@@ -557,14 +570,14 @@
       .today-status .offline-at { margin: 6px 0 0; font-size: 13px; font-weight: 700; color: var(--accent-deep); }
       .today-status .offline-at[hidden] { display: none; }
       @media (max-width: 879px) {
-        .pwa-notices { position: absolute; top: calc(env(safe-area-inset-top) + 118px); left: 12px; right: 12px; z-index: 55; margin: 0; }
+        .pwa-notices { position: absolute; top: calc(env(safe-area-inset-top) + 118px + var(--search-extra, 0px)); left: 12px; right: 12px; z-index: 55; margin: 0; }
         .pwa-bar { box-shadow: var(--shadow); }
         .offline-bar { padding: 6px 10px; font-size: 12px; letter-spacing: -.01em; }
         /* オフライン表示の帯が静止画の地図に重ならないよう、帯の高さぶん下げる */
         body.is-offline .map-fallback { margin-top: 44px; }
       }
       @media (max-width: 879px) {
-        .shops-status { position: absolute; top: calc(env(safe-area-inset-top) + 118px); left: 12px; right: 12px; z-index: 50; margin: 0; }
+        .shops-status { position: absolute; top: calc(env(safe-area-inset-top) + 118px + var(--search-extra, 0px)); left: 12px; right: 12px; z-index: 50; margin: 0; }
       }
     </style>
   </head>
@@ -605,6 +618,7 @@
       <div class="controls">
         <div class="search-wrap">
           <input type="search" id="search-input" placeholder="店名・地域・ジャンルで検索" aria-label="お店を検索" autocomplete="off" />
+          <p class="search-count" id="search-count" role="status"></p>
         </div>
         <div class="genre-chips" id="genre-chips" role="group" aria-label="ジャンルで絞り込み"></div>
         <label class="sort-wrap">並び順

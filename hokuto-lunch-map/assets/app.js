@@ -58,11 +58,28 @@
       var mapCenter = null; // 現在地ボタンで指定された地図の中心（{lat, lng}）
 
       function selKey() { return sel.kind === "dow" ? "d" + sel.dow : sel.kind; }
-      function targetInfo() {
-        if (sel.kind === "today") return { mode: "date", date: todayDate, iso: todayISO, label: "今日" };
-        if (sel.kind === "tomorrow") { var d = addDays(todayDate, 1); return { mode: "date", date: d, iso: isoOf(d), label: "明日" }; }
-        if (sel.kind === "dow") return { mode: "dow", dow: sel.dow };
+      function targetInfo(of) {
+        var sel0 = of || sel; // 省略時は選択中の曜日
+        if (sel0.kind === "today") return { mode: "date", date: todayDate, iso: todayISO, label: "今日" };
+        if (sel0.kind === "tomorrow") { var d = addDays(todayDate, 1); return { mode: "date", date: d, iso: isoOf(d), label: "明日" }; }
+        if (sel0.kind === "dow") return { mode: "dow", dow: sel0.dow };
         return { mode: "all" };
+      }
+      // 曜日ボタンのキー（today / tomorrow / all / d1〜d7）を選択の形にする
+      function selOfKey(key) {
+        if (key === "today" || key === "tomorrow" || key === "all") return { kind: key, dow: todayNum };
+        return { kind: "dow", dow: parseInt(key.slice(1), 10) };
+      }
+      // 臨時休業の反映は「今日」表示で、レコードの日付が今日のときだけ
+      function tempSetFor(kind) {
+        return (kind === "today" && statusRecord && statusRecord.date === todayISO) ? tempClosedIds : {};
+      }
+      // ジャンルと検索語に一致するか（曜日は見ない）
+      function matchesFilter(shop) {
+        if (genreSel !== "all" && shop.genre_group !== genreSel) return false;
+        if (!searchQuery) return true;
+        var hay = (shop.name + " " + shop.town + " " + shop.genre + " " + (shop.genre_group || "")).toLowerCase();
+        return hay.indexOf(searchQuery) !== -1;
       }
       // 「営業中」判定が意味を持つのは、表示対象が今日のときだけ
       function openNowActive(t) {
@@ -263,6 +280,7 @@
 
       // ---- 店舗データ: Algolia の hokuto_lunch_shops インデックスから全店を取得する（このページには埋め込まない） ----
       var shopsInitialized = false;
+      var shopsReady = false; // 直近の取得が終わって店舗データがある間だけ true（再取得中と取得エラーでは false）
 
       // Algolia のレコードを、従来の埋め込みデータと同じ形に変換する
       function shopFromHit(hit) {
@@ -293,6 +311,7 @@
       }
 
       function renderShopsError() {
+        setShopsUnready();
         var loadingEl = document.getElementById("shops-loading");
         if (loadingEl) loadingEl.hidden = true;
         var errorEl = document.getElementById("shops-error");
@@ -301,7 +320,18 @@
         if (statusBox) statusBox.hidden = false;
       }
 
+      // 再取得中と取得エラーでは、前のデータで数えた検索件数を残さない
+      function setShopsUnready() {
+        shopsReady = false;
+        searchCountEl.textContent = "";
+        syncSearchExtra();
+        updateDayAvailability();
+      }
+
+      var shopsRequest = 0; // 取得が重なったときは、最後に開始した取得の結果だけを使う
       function loadShops() {
+        var request = ++shopsRequest;
+        setShopsUnready();
         var statusBox = document.getElementById("shops-status");
         var loadingEl = document.getElementById("shops-loading");
         var errorEl = document.getElementById("shops-error");
@@ -322,6 +352,7 @@
             return res.json();
           })
           .then(function (data) {
+            if (request !== shopsRequest) return;
             if (!data || typeof data !== "object" || !Array.isArray(data.hits) || !data.hits.length) {
               throw new Error("bad payload");
             }
@@ -331,6 +362,7 @@
             applyShops(data.hits);
           })
           .catch(function () {
+            if (request !== shopsRequest) return;
             var cached = cacheLoad(CACHE_SHOPS_KEY);
             if (cached && Array.isArray(cached.payload) && cached.payload.length) {
               offlineMode = true;
@@ -354,6 +386,7 @@
             // 地図とリストの初期化は店舗データの取得完了後に行う
             // 回線が戻って取得し直したときも、同じ流れで最新の店舗データから描き直す
             shopsInitialized = true;
+            shopsReady = true;
             buildDayButtons();
             buildGenreChips();
             render();
@@ -461,11 +494,7 @@
         }).join(""));
         daysEl.querySelectorAll(".day-btn").forEach(function (btn) {
           btn.addEventListener("click", function () {
-            var key = btn.getAttribute("data-key");
-            if (key === "today") sel = { kind: "today", dow: todayNum };
-            else if (key === "tomorrow") sel = { kind: "tomorrow", dow: todayNum };
-            else if (key === "all") sel = { kind: "all", dow: todayNum };
-            else sel = { kind: "dow", dow: parseInt(key.slice(1), 10) };
+            sel = selOfKey(btn.getAttribute("data-key"));
             render();
           });
         });
@@ -490,10 +519,56 @@
       }
 
       var searchInputEl = document.getElementById("search-input");
-      searchInputEl.addEventListener("input", function () {
-        searchQuery = searchInputEl.value.trim().toLowerCase();
-        render();
-      });
+      // 検索中は、検索語とジャンルに一致する昼営業の店がない曜日ボタンをグレーにする（押せるまま）。
+      // 休業と曜日は要確認の店は営業ありと数えない。「全て」と、店舗データが確定していない間はグレーにしない
+      function updateDayAvailability() {
+        daysEl.querySelectorAll(".day-btn").forEach(function (btn) {
+          var key = btn.getAttribute("data-key");
+          var none = false;
+          if (searchQuery && shopsReady && key !== "all") {
+            var of = selOfKey(key), t = targetInfo(of), tempSet = tempSetFor(of.kind);
+            none = !SHOPS.some(function (shop) { return matchesFilter(shop) && stateOf(shop, t, tempSet) === "open"; });
+          }
+          btn.classList.toggle("no-hit", none);
+          if (none) btn.setAttribute("title", "検索に一致する営業店はありません");
+          else btn.removeAttribute("title");
+        });
+      }
+
+      var searchCountEl = document.getElementById("search-count");
+      function onSearchInput() {
+        var q = searchInputEl.value.trim().toLowerCase();
+        if (q === searchQuery) return;
+        searchQuery = q;
+        // 店舗データが届く前は描かない（0件に見せない）。届いた時点の render() が入力中の語を反映する
+        if (shopsInitialized) render();
+      }
+      searchInputEl.addEventListener("input", onSearchInput);
+      // かな漢字変換の確定後の値を取りこぼさない（同じ値なら何もしない）
+      searchInputEl.addEventListener("compositionend", onSearchInput);
+
+      // 検索欄の下の件数。一覧に並ぶ店（営業・休業・曜日は要確認）をすべて数える
+      function updateSearchCount(openCount, closedCount, unknownCount) {
+        var text = "";
+        if (searchQuery && shopsReady) {
+          var total = openCount + closedCount + unknownCount;
+          var parts = [];
+          if (closedCount) parts.push("休業" + closedCount);
+          if (unknownCount) parts.push("曜日は要確認" + unknownCount);
+          text = total
+            ? "検索結果 " + total + "件" + (parts.length ? "（" + parts.join("・") + "を含む）" : "")
+            : "該当するお店はありません";
+        }
+        // 検索中の読み上げはこの件数だけにする（一覧の見出しと二重に通知しない）
+        resultLineEl.setAttribute("aria-live", searchQuery ? "off" : "polite");
+        if (searchCountEl.textContent !== text) searchCountEl.textContent = text;
+        syncSearchExtra();
+      }
+      // スマホ幅では件数の高さぶん、曜日バーと通知を下げる（高さは画面幅で変わるので実測する）
+      function syncSearchExtra() {
+        var extra = searchCountEl.textContent ? searchCountEl.offsetHeight + 4 : 0;
+        wrapEl.style.setProperty("--search-extra", extra + "px");
+      }
 
       sortSelEl.addEventListener("change", function () {
         sortSel = sortSelEl.value;
@@ -699,17 +774,13 @@
         });
 
         var t = targetInfo();
-        // 臨時休業の反映は「今日」表示で、レコードの日付が今日のときだけ
-        var tempSet = (sel.kind === "today" && statusRecord && statusRecord.date === todayISO) ? tempClosedIds : {};
+        var tempSet = tempSetFor(sel.kind);
+        updateDayAvailability();
 
         var main = [], tail = [], unknown = [];
         SHOPS.forEach(function (shop, idx) {
           var e = { shop: shop, idx: idx, st: stateOf(shop, t, tempSet) };
-          if (genreSel !== "all" && shop.genre_group !== genreSel) return;
-          if (searchQuery) {
-            var hay = (shop.name + " " + shop.town + " " + shop.genre + " " + (shop.genre_group || "")).toLowerCase();
-            if (hay.indexOf(searchQuery) === -1) return;
-          }
+          if (!matchesFilter(shop)) return;
           if (e.st === "open") main.push(e);
           else if (e.st === "temp" || e.st === "cal") tail.push(e);
           else if (e.st === "unknown") unknown.push(e);
@@ -732,6 +803,9 @@
         var pinIndexOf = {};
         pinEntries.forEach(function (e, i) { pinIndexOf[e.shop.id] = i; });
         function pinOf(e) { return (e.shop.id in pinIndexOf) ? pinIndexOf[e.shop.id] : null; }
+
+        // aria-live の切り替えを含むので、一覧の見出しを書き換える前に呼ぶ
+        updateSearchCount(main.length, tail.length, unknown.length);
 
         // 件数表示（休業の店は営業件数に数えず、内訳を添える）
         var tempCount = tail.filter(function (e) { return e.st === "temp"; }).length;
@@ -1274,7 +1348,7 @@
       // 中段に出す詳細カード（選んだ店＋近くで営業中の店）
       function sheetDetailHTML(shop) {
         var t = targetInfo();
-        var tempSet = (sel.kind === "today" && statusRecord && statusRecord.date === todayISO) ? tempClosedIds : {};
+        var tempSet = tempSetFor(sel.kind);
         var st = stateOf(shop, t, tempSet);
         var closedCard = st === "temp" || st === "cal";
         var pinIndex = null;
@@ -1424,6 +1498,7 @@
         if (isNarrow() && sheetState === "collapsed") setSheetState("mid");
       });
       window.addEventListener("resize", function () {
+        syncSearchExtra();
         if (isNarrow() && !sheetDrag) applySheet(false);
       });
 
@@ -1480,6 +1555,7 @@
         }
         placeSort();
         placeStatus();
+        syncSearchExtra();
         if (mobileMq.matches) applySheet(false);
       }
       placeResponsive();
