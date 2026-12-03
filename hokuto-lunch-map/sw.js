@@ -70,8 +70,15 @@ function networkFirst(request) {
       if (res && res.ok) {
         var copy = res.clone();
         caches.open(CACHE).then(function (c) { c.put("index.html", copy); });
+        if (!settled) { settled = true; resolve(res); }
+        return;
       }
-      if (!settled) { settled = true; resolve(res); }
+      // 503 などの HTTP エラーは、保存済みの HTML があればそちらでアプリを開く（なければエラー応答をそのまま返す）
+      return fromCache().then(function (hit) {
+        if (settled) return;
+        settled = true;
+        resolve(hit || res);
+      });
     }).catch(function () {
       clearTimeout(timer);
       fromCache().then(function (hit) {
