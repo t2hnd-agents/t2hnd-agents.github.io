@@ -263,6 +263,7 @@
 
       // ---- 店舗データ: Algolia の hokuto_lunch_shops インデックスから全店を取得する（このページには埋め込まない） ----
       var shopsInitialized = false;
+      var shopsReady = false; // 直近の取得が終わって店舗データがある間だけ true（再取得中と取得エラーでは false）
 
       // Algolia のレコードを、従来の埋め込みデータと同じ形に変換する
       function shopFromHit(hit) {
@@ -293,6 +294,7 @@
       }
 
       function renderShopsError() {
+        setShopsUnready();
         var loadingEl = document.getElementById("shops-loading");
         if (loadingEl) loadingEl.hidden = true;
         var errorEl = document.getElementById("shops-error");
@@ -301,7 +303,15 @@
         if (statusBox) statusBox.hidden = false;
       }
 
+      // 再取得中と取得エラーでは、前のデータで数えた検索件数を残さない
+      function setShopsUnready() {
+        shopsReady = false;
+        searchCountEl.textContent = "";
+        syncSearchExtra();
+      }
+
       function loadShops() {
+        setShopsUnready();
         var statusBox = document.getElementById("shops-status");
         var loadingEl = document.getElementById("shops-loading");
         var errorEl = document.getElementById("shops-error");
@@ -354,6 +364,7 @@
             // 地図とリストの初期化は店舗データの取得完了後に行う
             // 回線が戻って取得し直したときも、同じ流れで最新の店舗データから描き直す
             shopsInitialized = true;
+            shopsReady = true;
             buildDayButtons();
             buildGenreChips();
             render();
@@ -505,7 +516,7 @@
       // 検索欄の下の件数。一覧に並ぶ店（営業・休業・曜日は要確認）をすべて数える
       function updateSearchCount(openCount, closedCount, unknownCount) {
         var text = "";
-        if (searchQuery && shopsInitialized) {
+        if (searchQuery && shopsReady) {
           var total = openCount + closedCount + unknownCount;
           var parts = [];
           if (closedCount) parts.push("休業" + closedCount);
