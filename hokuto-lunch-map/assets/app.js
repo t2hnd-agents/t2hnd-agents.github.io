@@ -490,10 +490,40 @@
       }
 
       var searchInputEl = document.getElementById("search-input");
-      searchInputEl.addEventListener("input", function () {
-        searchQuery = searchInputEl.value.trim().toLowerCase();
-        render();
-      });
+      var searchCountEl = document.getElementById("search-count");
+      function onSearchInput() {
+        var q = searchInputEl.value.trim().toLowerCase();
+        if (q === searchQuery) return;
+        searchQuery = q;
+        // 店舗データが届く前は描かない（0件に見せない）。届いた時点の render() が入力中の語を反映する
+        if (shopsInitialized) render();
+      }
+      searchInputEl.addEventListener("input", onSearchInput);
+      // かな漢字変換の確定後の値を取りこぼさない（同じ値なら何もしない）
+      searchInputEl.addEventListener("compositionend", onSearchInput);
+
+      // 検索欄の下の件数。一覧に並ぶ店（営業・休業・曜日は要確認）をすべて数える
+      function updateSearchCount(openCount, closedCount, unknownCount) {
+        var text = "";
+        if (searchQuery && shopsInitialized) {
+          var total = openCount + closedCount + unknownCount;
+          var parts = [];
+          if (closedCount) parts.push("休業" + closedCount);
+          if (unknownCount) parts.push("曜日は要確認" + unknownCount);
+          text = total
+            ? "検索結果 " + total + "件" + (parts.length ? "（" + parts.join("・") + "を含む）" : "")
+            : "該当するお店はありません";
+        }
+        // 検索中の読み上げはこの件数だけにする（一覧の見出しと二重に通知しない）
+        resultLineEl.setAttribute("aria-live", searchQuery ? "off" : "polite");
+        if (searchCountEl.textContent !== text) searchCountEl.textContent = text;
+        syncSearchExtra();
+      }
+      // スマホ幅では件数の高さぶん、曜日バーと通知を下げる（高さは画面幅で変わるので実測する）
+      function syncSearchExtra() {
+        var extra = searchCountEl.textContent ? searchCountEl.offsetHeight + 4 : 0;
+        wrapEl.style.setProperty("--search-extra", extra + "px");
+      }
 
       sortSelEl.addEventListener("change", function () {
         sortSel = sortSelEl.value;
@@ -732,6 +762,9 @@
         var pinIndexOf = {};
         pinEntries.forEach(function (e, i) { pinIndexOf[e.shop.id] = i; });
         function pinOf(e) { return (e.shop.id in pinIndexOf) ? pinIndexOf[e.shop.id] : null; }
+
+        // aria-live の切り替えを含むので、一覧の見出しを書き換える前に呼ぶ
+        updateSearchCount(main.length, tail.length, unknown.length);
 
         // 件数表示（休業の店は営業件数に数えず、内訳を添える）
         var tempCount = tail.filter(function (e) { return e.st === "temp"; }).length;
@@ -1424,6 +1457,7 @@
         if (isNarrow() && sheetState === "collapsed") setSheetState("mid");
       });
       window.addEventListener("resize", function () {
+        syncSearchExtra();
         if (isNarrow() && !sheetDrag) applySheet(false);
       });
 
@@ -1480,6 +1514,7 @@
         }
         placeSort();
         placeStatus();
+        syncSearchExtra();
         if (mobileMq.matches) applySheet(false);
       }
       placeResponsive();
