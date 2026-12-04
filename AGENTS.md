@@ -5,7 +5,7 @@
 すべてのエージェントは、作業を始める前にこのファイルを読むこと。
 
 ```yaml
-rules_version: 070f835 (2026-12-03)
+rules_version: e6d878b (2026-12-05)
 default_agent: orca
 deploy_target: github-pages
 publish_dir: .
