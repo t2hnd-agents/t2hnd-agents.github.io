@@ -399,7 +399,12 @@
       var shopsRetryBtn = document.getElementById("shops-retry");
       if (shopsRetryBtn) shopsRetryBtn.addEventListener("click", function () { loadShops(); });
 
+      // 休業情報の取得状態: "idle" | "loading" | "live" | "cached" | "error"（webmcp.js が今回の取得結果かどうかの判定に使う）
+      var statusLoadState = "idle";
+      var statusRequest = 0;
       function loadTodayStatus() {
+        var statusReq = ++statusRequest;
+        statusLoadState = "loading";
         fetch(ALGOLIA_STATUS_URL, {
           method: "POST",
           headers: {
@@ -419,18 +424,23 @@
             }
             var record = data.hits[0];
             if (!record || typeof record !== "object") throw new Error("bad payload");
+            if (statusReq !== statusRequest) return;
+            statusLoadState = "live";
             cacheSave(CACHE_STATUS_KEY, record);
             setTodayOfflineNote(null);
             renderTodayStatus(record);
           })
           .catch(function () {
+            if (statusReq !== statusRequest) return;
             var cached = cacheLoad(CACHE_STATUS_KEY);
             if (cached && typeof cached.payload === "object") {
+              statusLoadState = "cached";
               offlineMode = true;
               updateOfflineBar();
               setTodayOfflineNote(cached.savedAt);
               renderTodayStatus(cached.payload);
             } else {
+              statusLoadState = "error";
               renderTodayError();
             }
           });

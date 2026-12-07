@@ -87,15 +87,15 @@
 
     var tempInfo;
     if (kind !== "today") tempInfo = "not_applicable"; // 臨時休業は当日分だけ取得している
-    else if (!statusRecord) tempInfo = "unavailable"; // 休業情報が未取得・取得失敗
-    else if (statusRecord.date !== todayISO) tempInfo = "stale"; // 前日以前の情報なので反映していない
-    else tempInfo = "available";
+    else if (statusLoadState !== "live" && statusLoadState !== "cached") tempInfo = "unavailable"; // 再取得中・取得失敗・未取得（手元に古いレコードが残っていても使わない）
+    else if (!statusRecord || statusRecord.date !== todayISO) tempInfo = "stale"; // 前日以前の情報なので反映していない
+    else tempInfo = statusLoadState === "cached" ? "cached" : "available"; // cached は前回保存分
 
-    var cached = isOffline();
+    var cached = isOffline() || (kind === "today" && statusLoadState === "cached");
     var notes = [];
     if (cached) notes.push("オフラインまたは取得失敗のため、前回保存したデータです。営業予定は確定ではありません。");
-    if (tempInfo === "unavailable" || tempInfo === "stale") {
-      notes.push("今日の臨時休業情報を反映できていないため、営業予定でも臨時休業の可能性があります。");
+    if (tempInfo === "unavailable" || tempInfo === "stale" || tempInfo === "cached") {
+      notes.push("今日の臨時休業情報が最新ではない（取得中・取得失敗・前回保存分・前日以前）ため、営業予定でも臨時休業の可能性があります。");
     }
     if (kind === "tomorrow") notes.push("明日の臨時休業は取得していません（カレンダー休業は反映済み）。");
 
