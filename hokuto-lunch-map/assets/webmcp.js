@@ -91,9 +91,13 @@
     else if (!statusRecord || statusRecord.date !== todayISO) tempInfo = "stale"; // 前日以前の情報なので反映していない
     else tempInfo = statusLoadState === "cached" ? "cached" : "available"; // cached は前回保存分
 
-    var cached = isOffline() || (kind === "today" && statusLoadState === "cached");
+    // 検索に実際に使うデータごとに取得元を決める（共通の offlineMode は見ない）
+    var shopsCached = shopsLoadSource === "cached";
+    var tempCached = kind === "today" && statusLoadState === "cached";
+    var cached = shopsCached || tempCached;
     var notes = [];
-    if (cached) notes.push("オフラインまたは取得失敗のため、前回保存したデータです。営業予定は確定ではありません。");
+    if (shopsCached) notes.push("店舗一覧は取得に失敗したため前回保存したデータです。営業予定は確定ではありません。");
+    if (tempCached) notes.push("今日の臨時休業情報は前回保存したデータです。");
     if (tempInfo === "unavailable" || tempInfo === "stale" || tempInfo === "cached") {
       notes.push("今日の臨時休業情報が最新ではない（取得中・取得失敗・前回保存分・前日以前）ため、営業予定でも臨時休業の可能性があります。");
     }
@@ -105,6 +109,7 @@
       date_iso: t.iso,
       keyword: keyword,
       data_source: cached ? "cached" : "live",
+      shop_data_source: shopsCached ? "cached" : "live",
       temporary_closure_info: tempInfo,
       notes: notes,
       total_matches: matched.length,

@@ -328,6 +328,7 @@
         updateDayAvailability();
       }
 
+      var shopsLoadSource = "none"; // 使っている店舗一覧の取得元: "none" | "live" | "cached"（webmcp.js が使う）
       var shopsRequest = 0; // 取得が重なったときは、最後に開始した取得の結果だけを使う
       function loadShops() {
         var request = ++shopsRequest;
@@ -357,6 +358,7 @@
               throw new Error("bad payload");
             }
             cacheSave(CACHE_SHOPS_KEY, data.hits);
+            shopsLoadSource = "live";
             offlineMode = false;
             updateOfflineBar();
             applyShops(data.hits);
@@ -365,6 +367,7 @@
             if (request !== shopsRequest) return;
             var cached = cacheLoad(CACHE_SHOPS_KEY);
             if (cached && Array.isArray(cached.payload) && cached.payload.length) {
+              shopsLoadSource = "cached";
               offlineMode = true;
               updateOfflineBar();
               applyShops(cached.payload);
