@@ -66,7 +66,11 @@
     var keyword = (args && typeof args.keyword === "string" ? args.keyword : "").trim().toLowerCase();
     var words = keyword ? keyword.split(/\s+/) : [];
     var t = targetOf(kind);
-    var tempSet = tempSetFor(kind); // 臨時休業の反映は、画面と同じく「今日」で、記録の日付が今日のときだけ
+    // 臨時休業の反映は、画面と同じく「今日」で、記録の日付が今日のときだけ。
+    // さらに、今回の取得（live）か前回保存分（cached）として確定している間だけ使う。
+    // 再取得中・取得失敗で前回のレコードがメモリに残っていても判定と件数には使わない（temporary_closure_info の unavailable と一致させる）
+    var tempUsable = statusLoadState === "live" || statusLoadState === "cached";
+    var tempSet = tempUsable ? tempSetFor(kind) : {};
 
     var matched = [];
     SHOPS.forEach(function (shop) {
