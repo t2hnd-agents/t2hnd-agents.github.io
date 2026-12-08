@@ -38,9 +38,35 @@
     return null;
   }
 
-  // 画面の選択ではなく、引数の日付だけで対象日を決める（画面の「今日／明日」と同じ定義）
-  function targetOf(kind) {
-    return targetInfo({ kind: kind, dow: todayNum });
+  // 呼び出し時点の日本時間（JST）の日付。ページを開いた時点の todayDate / todayISO は使わない（日付またぎ・端末のタイムゾーン対策）。
+  // 年月日だけ JST で、時刻 0:00 の Date を返す（app.js の isoOf / addDays / dowNum はこの Date の年月日を読む）
+  function jstToday() {
+    var j = new Date(Date.now() + 9 * 3600000);
+    return new Date(j.getUTCFullYear(), j.getUTCMonth(), j.getUTCDate());
+  }
+
+  // 検索対象日。画面の選択ではなく、引数の日付と呼び出し時点の今日だけで決める
+  function targetOf(kind, base) {
+    var d = kind === "tomorrow" ? addDays(base, 1) : base;
+    return { mode: "date", date: d, iso: isoOf(d), label: kind === "tomorrow" ? "明日" : "今日" };
+  }
+
+  // 休業レコードから臨時休業の店 id の集合を作る。app.js の renderTodayStatus と同じ照合（id 優先、無ければ店名。
+  // id と店名が食い違う要素は店舗を特定できないものとして外す）。ただし today はページを開いた時点ではなく、呼び出し時点の日付を使う
+  function closedIdsOf(record, iso) {
+    var ids = {};
+    if (!record || record.date !== iso || !Array.isArray(record.closed)) return ids;
+    record.closed.forEach(function (it) {
+      if (!it) return;
+      var shop = null;
+      if (it.id) {
+        shop = SHOPS.filter(function (s) { return s.id === it.id; })[0] || null;
+        if (shop && it.name && normShopName(shop.name) !== normShopName(it.name)) return;
+      }
+      if (!shop && it.name) shop = SHOPS.filter(function (s) { return s.name === it.name; })[0] || null;
+      if (shop) ids[shop.id] = true;
+    });
+    return ids;
   }
 
   function linkOf(shop) {
@@ -65,12 +91,14 @@
 
     var keyword = (args && typeof args.keyword === "string" ? args.keyword : "").trim().toLowerCase();
     var words = keyword ? keyword.split(/\s+/) : [];
-    var t = targetOf(kind);
-    // 臨時休業の反映は、画面と同じく「今日」で、記録の日付が今日のときだけ。
+    var base = jstToday();
+    var nowISO = isoOf(base);
+    var t = targetOf(kind, base);
+    // 臨時休業の反映は「今日」だけで、レコードの日付が呼び出し時点の今日（JST）のときだけ。
     // さらに、今回の取得（live）か前回保存分（cached）として確定している間だけ使う。
     // 再取得中・取得失敗で前回のレコードがメモリに残っていても判定と件数には使わない（temporary_closure_info の unavailable と一致させる）
-    var tempUsable = statusLoadState === "live" || statusLoadState === "cached";
-    var tempSet = tempUsable ? tempSetFor(kind) : {};
+    var tempUsable = kind === "today" && (statusLoadState === "live" || statusLoadState === "cached");
+    var tempSet = tempUsable ? closedIdsOf(statusRecord, nowISO) : {};
 
     var matched = [];
     SHOPS.forEach(function (shop) {
@@ -92,7 +120,7 @@
     var tempInfo;
     if (kind !== "today") tempInfo = "not_applicable"; // 臨時休業は当日分だけ取得している
     else if (statusLoadState !== "live" && statusLoadState !== "cached") tempInfo = "unavailable"; // 再取得中・取得失敗・未取得（手元に古いレコードが残っていても使わない）
-    else if (!statusRecord || statusRecord.date !== todayISO) tempInfo = "stale"; // 前日以前の情報なので反映していない
+    else if (!statusRecord || statusRecord.date !== nowISO) tempInfo = "stale"; // 前日以前の情報なので反映していない
     else tempInfo = statusLoadState === "cached" ? "cached" : "available"; // cached は前回保存分
 
     // 検索に実際に使うデータごとに取得元を決める（共通の offlineMode は見ない）
