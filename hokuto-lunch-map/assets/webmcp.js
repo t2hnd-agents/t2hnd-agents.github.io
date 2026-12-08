@@ -69,6 +69,10 @@
     return ids;
   }
 
+  function hasCoords(shop) {
+    return typeof shop.lat === "number" && isFinite(shop.lat) && typeof shop.lng === "number" && isFinite(shop.lng);
+  }
+
   function linkOf(shop) {
     if (shop.ig) return "https://www.instagram.com/" + encodeURIComponent(shop.ig);
     return shop.source_url ? safeUrl(shop.source_url) : null;
@@ -161,8 +165,8 @@
           hours: s.hours || null,
           state: m.st,
           state_label: STATE_LABELS[m.st],
-          temporary_closure_tracked: s.status_tracked !== false,
-          directions_url: directionsUrl(s),
+          temporary_closure_tracked: !!s.status_tracked, // 画面の追跡対象件数（TRACKED_COUNT）と同じ条件。省略・不明は追跡済みとして案内しない
+          directions_url: hasCoords(s) ? directionsUrl(s) : null, // 緯度・経度が両方そろうときだけ
           link_url: linkOf(s)
         };
       }),
