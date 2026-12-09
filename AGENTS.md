@@ -5,24 +5,27 @@
 すべてのエージェントは、作業を始める前にこのファイルを読むこと。
 
 ```yaml
-rules_version: e6d878b (2026-12-05)
+rules_version: 07b6086 (2026-12-09)
 default_agent: orca
 deploy_target: github-pages
 publish_dir: .
 visibility: public
 test_command: npm test
 allowed_authors: [t2hnd-agents]
+max_rounds: 3
 dev_bot: ルカ
 review_bot: review-bot
 ```
 
 ## 最近のルール変更
 
-### v3.6 — 2026-12-03
+### v3.7 — 2026-12-09
 
 #### エージェント向けの要点
-- review-bot は、レビューの途中で最新コミットが変わったら、何も書かずに同じ実行の中で最新コミットのレビューをやり直す（最大3回）。「保留」で終わらない
-- 1日1回の定期確認で、最新コミットに review ステータスがない open な非 draft のPRを拾い直す
+- 差し戻しの上限は AGENTS.md 冒頭の max_rounds（既定は3）。超えたら review-bot が needs:human を付け、続けるかどうかの判断材料を [review] コメントに書く
+- オーナーが issue の needs:human を外して round:extend を付けたら、dev-bot は作業を再開する（PRの needs:human は dev-bot が外す）
+- review-bot は、round:extend が付いた issue で次に差し戻すとき、round:extend と round:* を外して round:1 から数え直す
+- review-bot は、差し戻しと承認の [review] コメントの最後に、通算の差し戻し回数と延長回数を書く（`<!-- review-rounds total=N extends=K window=M -->`）
 
 全履歴: https://github.com/t2hnd-agents/agent-rules/blob/main/CHANGELOG.md
 
@@ -75,6 +78,17 @@ GitHub の出来事が Orca に届き、Bot が即時に起動する。webhook �
 4. PR本文に Fixes #<番号> を書き、issueに status:review を付ける。PRを出せば、Pull requests の webhook で review-bot が起動する
 5. main への直接push、マージ、本番デプロイは禁止（マージは人間だけ）
 
+## needs:human のあとで再開するとき（オーナーが round:extend を付けたとき）
+- 差し戻しが上限（AGENTS.md 冒頭の max_rounds）を超えると、review-bot が needs:human を付けて止める。続けさせるかはオーナーが決める
+- 続けさせるとき、オーナーは **issue の** needs:human を外し、同じ issue に round:extend を付ける。これで、差し戻しの上限が max_rounds 回ぶん延びる
+- dev-bot は issue のラベル変更で起動したとき、次の条件をすべて満たせば作業を再開する
+  - 自分の agent:* と round:extend が付き、issue に needs:human がない
+  - issue-<番号> ブランチの open なPRがあり、最新コミットの review が failure
+- 再開の手順
+  1. PRに残っている needs:human を外し、PRに「[orca] round:extend により再開」とコメントする（round:extend は外さない。review-bot が次の差し戻しで使う）
+  2. 「差し戻されたとき」の 4 と 5 と同じく、最新の [review] コメントを読んで修正し、push する
+- round:extend がないまま needs:human が外されただけのときは、再開しない（オーナーが手で扱っている途中かもしれないため）
+
 ## 差し戻されたとき（github.ci_failed で起動したとき）
 1. 失敗したのが main のコミット（デプロイなど）なら、修正しない。needs:human を付けたissueを立てて終了する
 2. issueかPRに needs:human が付いていれば、何もしない。「対象にするPR」を満たさないPRも、何もしない
@@ -103,7 +117,13 @@ GitHub の出来事が Orca に届き、Bot が即時に起動する。webhook �
 - **commit status は必ず最後に付ける。** failure を付けた瞬間に github.ci_failed で dev-bot が起動するので、dev-bot が読む情報を先に揃えておく
 - 差し戻すとき（この順番を守る）:
   1. 修正すべき点を、箇条書きでPRに [review] コメントする
-  2. issueの round:* を1つ上げる。上げた結果 round:3 を超えるなら、issueとPRに needs:human を付ける
+  2. issueの round:* を1つ上げる
+     - issue に round:extend が付いていたら、round:extend と round:* を外して round:1 にする（延長の始まり）。[review] コメントに「延長後の1回目（これまでの差し戻しは合計 N 回）」と書く
+     - 上げた結果が max_rounds（AGENTS.md 冒頭。既定は3）を超えるなら、issue とPRに needs:human を付ける。そのときは [review] コメントに、オーナーが続けるかどうかを決めるための材料を書く
+       - 何度も指摘している点と、直った点
+       - 回を追うごとに前に進んでいるか、同じところを行き来しているか
+       - 続けるなら何が必要か（issue の範囲を分ける、仕様を決める、など）
+       - 最後に「続ける場合は、issue の needs:human を外して round:extend を付けてください」
   3. 1と2が反映されたことを読み直して確かめ、レビューしたコミットが今もPRの最新コミットであることを確かめる
   4. 最後に state=failure を付ける（needs:human を付けた場合は、説明に needs:human と書く）
   5. 1〜3のどれかが失敗したら、status は付けずに終了する（1日1回の定期確認で再レビューされる）
@@ -116,6 +136,12 @@ GitHub の出来事が Orca に届き、Bot が即時に起動する。webhook �
   - 理由: レビュー中に届いた新しいコミットの通知は、実行中の会話にまとめられる（subject-from）。別の実行として届き直すとは限らない
   - やり直しは最大3回。3回とも変わり続けたら、何も書かずに終了する（1日1回の定期確認で拾う）
 - 1日1回の定期確認では、最新コミットに review ステータスが付いていない open な非 draft のPR（「対象にするPR」を満たすもの）を探してレビューする
+- 差し戻しの回数の記録（通算）:
+  - round:* は延長のたびに数え直すので、通算の回数は [review] コメントに残す
+  - 差し戻しと承認の [review] コメントの最後に、次の1行と、機械で読める印を必ず書く
+    - 表示: `差し戻し：通算 N 回（延長 K 回、今の区切りで M 回目）`。承認のときは `承認：それまでの差し戻しは通算 N 回（延長 K 回）`
+    - 印: `<!-- review-rounds total=N extends=K window=M -->`（承認のときは window=0）
+  - N と K は、そのPRの直前の [review] コメントの印から引き継ぐ。印がなければ、そのPRの差し戻しの [review] コメントの数から数える。round:extend で数え直したときに K を1つ増やす
 - 例: gh api repos/<owner>/<repo>/statuses/<sha> -f state=failure -f context=review -f description="[review] 差し戻し（PRのコメント参照）"
 
 ## マージ後の完了判定
