@@ -5,7 +5,7 @@
 すべてのエージェントは、作業を始める前にこのファイルを読むこと。
 
 ```yaml
-rules_version: 07b6086 (2026-12-09)
+rules_version: 48b7901 (2026-12-09)
 default_agent: orca
 deploy_target: github-pages
 publish_dir: .
@@ -19,13 +19,10 @@ review_bot: review-bot
 
 ## 最近のルール変更
 
-### v3.7 — 2026-12-09
+### v3.7.1 — 2026-12-09
 
 #### エージェント向けの要点
-- 差し戻しの上限は AGENTS.md 冒頭の max_rounds（既定は3）。超えたら review-bot が needs:human を付け、続けるかどうかの判断材料を [review] コメントに書く
-- オーナーが issue の needs:human を外して round:extend を付けたら、dev-bot は作業を再開する（PRの needs:human は dev-bot が外す）
-- review-bot は、round:extend が付いた issue で次に差し戻すとき、round:extend と round:* を外して round:1 から数え直す
-- review-bot は、差し戻しと承認の [review] コメントの最後に、通算の差し戻し回数と延長回数を書く（`<!-- review-rounds total=N extends=K window=M -->`）
+- review-bot は、承認するときにも issue の round:extend を外す。round:extend は、付けたあとの最初の判定（差し戻しでも承認でも）で必ず消え、1回の延長にだけ効く
 
 全履歴: https://github.com/t2hnd-agents/agent-rules/blob/main/CHANGELOG.md
 
@@ -85,9 +82,10 @@ GitHub の出来事が Orca に届き、Bot が即時に起動する。webhook �
   - 自分の agent:* と round:extend が付き、issue に needs:human がない
   - issue-<番号> ブランチの open なPRがあり、最新コミットの review が failure
 - 再開の手順
-  1. PRに残っている needs:human を外し、PRに「[orca] round:extend により再開」とコメントする（round:extend は外さない。review-bot が次の差し戻しで使う）
+  1. PRに残っている needs:human を外し、PRに「[orca] round:extend により再開」とコメントする（round:extend は外さない。review-bot が次の判定で外す）
   2. 「差し戻されたとき」の 4 と 5 と同じく、最新の [review] コメントを読んで修正し、push する
 - round:extend がないまま needs:human が外されただけのときは、再開しない（オーナーが手で扱っている途中かもしれないため）
+- round:extend は1回の延長にだけ効く。review-bot が次に判定したとき（差し戻しなら数え直して外す、承認なら外す）に消える。もう一度延ばすときは、オーナーが付け直す
 
 ## 差し戻されたとき（github.ci_failed で起動したとき）
 1. 失敗したのが main のコミット（デプロイなど）なら、修正しない。needs:human を付けたissueを立てて終了する
@@ -128,8 +126,8 @@ GitHub の出来事が Orca に届き、Bot が即時に起動する。webhook �
   4. 最後に state=failure を付ける（needs:human を付けた場合は、説明に needs:human と書く）
   5. 1〜3のどれかが失敗したら、status は付けずに終了する（1日1回の定期確認で再レビューされる）
 - 通すとき（この順番を守る）:
-  1. PRに status:approved を付け、[review] で承認コメントを書く
-  2. レビューしたコミットが今もPRの最新コミットであることを確かめる
+  1. PRに status:approved を付け、[review] で承認コメントを書く。issue に round:extend が残っていたら外す（延長は、次の判定が差し戻しでも承認でも、そこで使い切る）
+  2. 1が反映されたことと、レビューしたコミットが今もPRの最新コミットであることを確かめる
   3. 最後に state=success を付ける
 - レビューの途中で最新コミットが変わったら（差し戻し・承認のどちらでも）:
   - その時点では何も書かず、**同じ実行の中で**最新コミットを読み直し、最初からレビューをやり直す。「保留」で終わらない
